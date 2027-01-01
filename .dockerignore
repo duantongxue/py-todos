@@ -15,6 +15,7 @@ __pycache__/
 sample.txt
 docker-data/
 nginx-logs/
+actions-runner/
 
 # Git 与 IDE 配置
 .git/

@@ -3,7 +3,19 @@
 #
 # 架构：浏览器 -> Nginx(80) -> FastAPI(内部 8000)
 # Nginx 是唯一对外入口，后端不直接暴露到宿主机，更安全也便于统一管控。
+#
+# 关键设计（避免「换目录部署就冲突」）：
+#   1. 顶层 name: py-stu 固定项目名 —— 无论从项目主目录还是 CI runner 的
+#      检出目录执行，Compose 都识别为同一个项目，up -d 会「更新」现有容器
+#      而不是新建，从根上避免容器名/网络冲突。
+#   2. 不写 container_name —— 由 Compose 按 <项目名>-<服务名>-1 自动命名，
+#      容器名不再全局写死，杜绝跨项目撞名。
+#   3. 挂载路径统一锚定 ${DATA_HOST_DIR:-.} —— 本地执行默认 .（行为不变）；
+#      CI runner 注入 DATA_HOST_DIR 指向主目录，保证数据和配置始终同一份。
 # ============================================================================
+
+# Compose v2 顶层 project name，固定后与执行目录解耦
+name: py-stu
 
 services:
   web:
@@ -11,7 +23,6 @@ services:
       context: .
       dockerfile: Dockerfile
     image: py-stu-web:latest
-    container_name: py-stu-web
 
     # expose vs ports：
     #   expose 只把端口暴露给 compose 内部网络（供 Nginx 通过 web:8000 访问），
@@ -24,9 +35,9 @@ services:
       DATA_DIR: /app/data
       TZ: Asia/Shanghai
 
-    # SQLite 数据库落在宿主机 docker-data，容器重建数据不丢
+    # SQLite 数据库落在宿主机，容器重建数据不丢
     volumes:
-      - ./docker-data:/app/data
+      - ${DATA_HOST_DIR:-.}/docker-data:/app/data
 
     restart: unless-stopped
 
@@ -40,7 +51,6 @@ services:
   nginx:
     # 用官方轻量镜像，无需自己写 Dockerfile
     image: nginx:1.27-alpine
-    container_name: py-stu-nginx
 
     # 唯一对外入口：宿主机 80 -> 容器 80
     ports:
@@ -49,9 +59,9 @@ services:
     # 挂载自定义配置到 Nginx 的 conf.d 目录（覆盖默认站点配置）
     # :ro = read-only，容器不能修改宿主配置文件，更安全
     volumes:
-      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${DATA_HOST_DIR:-.}/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       # 日志单独挂出来，方便在宿主机用 tail 查看 access/error 日志
-      - ./nginx-logs:/var/log/nginx
+      - ${DATA_HOST_DIR:-.}/nginx-logs:/var/log/nginx
 
     # 依赖 web 且要等它健康后才启动 Nginx，避免刚启动就转发到未就绪的后端
     depends_on:

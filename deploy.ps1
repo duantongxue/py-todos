@@ -2,8 +2,14 @@
 # deploy.ps1 —— 本机一键部署脚本（模拟生产服务器上 CD 的执行流程）
 #
 # 用法：
-#   .\deploy.ps1             正常部署（构建 -> 启动 -> 等健康 -> 冒烟测试）
-#   .\deploy.ps1 -Rollback   回滚到上一次成功部署的镜像
+#   .\deploy.ps1                                  本地构建并部署（开发调试用）
+#   .\deploy.ps1 -Image "ghcr.io/user/repo:main"  拉取 CI 推送的镜像部署（生产 CD 用）
+#   .\deploy.ps1 -Rollback                        回滚到上一次成功部署的镜像
+#
+# 关于 -Image（一次构建，到处部署）：
+#   CI 已经把测试通过的镜像推送到 GHCR，部署时直接拉同一个镜像，
+#   而不是在本机重新 build，保证「测的就是上的」。
+#   前提：GHCR 包设为 Public（方案 A），这样 docker pull 免登录。
 #
 # 一份规范的部署流水线通常包含：
 #   1. 部署前备份当前版本（用于失败回滚）
@@ -16,7 +22,8 @@
 # ============================================================================
 
 param(
-    [switch]$Rollback   # 回滚开关
+    [switch]$Rollback,      # 回滚开关
+    [string]$Image = ""     # 可选：从仓库拉取的镜像地址，如 ghcr.io/user/repo:main
 )
 
 $ErrorActionPreference = "Stop"
@@ -64,13 +71,23 @@ try {
     Invoke-Checked "docker compose config --quiet"
     Write-Ok "配置合法"
 
-    # 3. 构建镜像
-    Write-Step "3/6 构建应用镜像"
-    Invoke-Checked "docker compose build"
+    # 3. 获取镜像：
+    #    - 传了 -Image：拉取 CI 推送到 GHCR 的镜像，标记为 compose 使用的 py-stu-web:latest
+    #    - 未传 -Image：本地构建（开发调试用）
+    if ($Image) {
+        Write-Step "3/6 拉取 CI 推送的镜像：$Image"
+        Invoke-Checked "docker pull $Image"
+        Invoke-Checked "docker tag $Image py-stu-web:latest"
+        Write-Ok "已拉取并标记为 py-stu-web:latest"
+    } else {
+        Write-Step "3/6 本地构建应用镜像"
+        Invoke-Checked "docker compose build"
+    }
 
     # 4. 启动/重建容器
+    #    --no-build 确保 up 不再重新构建，直接用第 3 步准备好的 py-stu-web:latest
     Write-Step "4/6 启动服务"
-    Invoke-Checked "docker compose up -d"
+    Invoke-Checked "docker compose up -d --no-build"
 
     # 5. 健康检查门禁：轮询等待所有服务 healthy，最多等 60 秒
     Write-Step "5/6 等待服务健康"

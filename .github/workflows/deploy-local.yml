@@ -6,6 +6,8 @@
 #   2. 按页面提示在本机项目目录下载并配置 runner（选 Windows / x64）
 #   3. 启动 runner：.\run.cmd（或注册成 Windows 服务让它常驻）
 #   4. 给 runner 打标签 "self-hosted"（默认自带），本工作流即可命中
+#   5. 把 GHCR 镜像包设为 Public（Settings → Packages → 包名 → Change visibility），
+#      这样本机 docker pull 无需登录即可拉取 CI 推送的镜像
 #
 # 触发方式：
 #   - ci-cd.yml 工作流成功跑完后自动触发（workflow_run）
@@ -38,9 +40,16 @@ jobs:
         with:
           ref: main
 
-      # 调用本机部署脚本（含备份、构建、健康检查、冒烟测试、失败自动回滚）
+      # 拉取 CI 推送到 GHCR 的镜像并部署（方案 A：包设为 Public，免登录）。
+      # -Image 让 deploy.ps1 跳过本地 build，直接部署 CI 测试通过的那份镜像，
+      # 实现「一次构建，到处部署」；脚本内部含备份、健康检查、冒烟测试、失败自动回滚。
       # 用 powershell（Windows PowerShell 5.1，系统自带）而非 pwsh（需另装 PS7）；
       # deploy.ps1 已保存为 UTF-8 with BOM，兼容 5.1 的中文解析。
-      - name: 执行本机部署
+      - name: 拉取 CI 镜像并部署到本机
         shell: powershell
-        run: .\deploy.ps1
+        # DATA_HOST_DIR 让 compose 的挂载锚定到本机主目录，
+        # 即使 runner 把代码检出到 _work 也能复用同一份数据和配置；
+        # 若你的项目不在 D:\code-2026\py-stu，改成实际路径即可。
+        env:
+          DATA_HOST_DIR: D:\code-2026\py-stu
+        run: .\deploy.ps1 -Image "ghcr.io/${{ github.repository }}:main"
