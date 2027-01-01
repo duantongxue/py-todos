@@ -39,7 +39,8 @@ jobs:
           ref: main
 
       # 调用本机部署脚本（含备份、构建、健康检查、冒烟测试、失败自动回滚）
-      # 注意 Windows self-hosted runner 默认用 PowerShell，可直接执行 .ps1
+      # 用 powershell（Windows PowerShell 5.1，系统自带）而非 pwsh（需另装 PS7）；
+      # deploy.ps1 已保存为 UTF-8 with BOM，兼容 5.1 的中文解析。
       - name: 执行本机部署
-        shell: pwsh
+        shell: powershell
         run: .\deploy.ps1
