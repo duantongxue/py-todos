@@ -1,0 +1,32 @@
+# 与 .gitignore 类似，但作用于「构建镜像时 COPY 到上下文的文件」
+# 排除无关文件能显著减小镜像体积、加快构建，并避免把本地数据打进镜像
+
+__pycache__/
+*.py[cod]
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+# 本地开发产生的数据库与数据文件（容器内应使用挂载的 volume）
+*.db
+*.db-shm
+*.db-wal
+*.json
+sample.txt
+docker-data/
+nginx-logs/
+
+# Git 与 IDE 配置
+.git/
+.gitignore
+.idea/
+.vscode/
+
+# 虚拟环境
+venv/
+.venv/
+env/
+
+# 文档与临时文件
+*.md
+*.log

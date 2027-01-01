@@ -1,0 +1,133 @@
+# ============================================================================
+# GitHub Actions 工作流：CI（持续集成）+ CD（持续交付）
+#
+# 存放路径必须是 .github/workflows/*.yml，GitHub 才会自动识别。
+#
+# CI = Continuous Integration：每次 push / PR 自动跑测试、检查、构建，
+#      尽早发现「改坏了」的问题。
+# CD = Continuous Delivery/Deployment：把通过测试的产物（这里是 Docker 镜像）
+#      自动发布到仓库，供部署使用。
+#
+# 本工作流做到：
+#   1. 自动跑 39 个单元测试（含多进程并发、API、数据库测试）
+#   2. 校验 docker-compose 配置
+#   3. 构建 Docker 镜像
+#   4. main 分支通过测试后，把镜像推送到 GHCR（GitHub Container Registry）
+#      —— 这是 GitHub 自带的免费镜像仓库，用内置 GITHUB_TOKEN 即可，无需额外密钥
+# ============================================================================
+
+name: CI/CD
+
+# 触发条件：什么时候自动运行
+on:
+  push:
+    branches: [main]     # 推送到 main 分支时触发（含 CD 推送镜像）
+  pull_request:
+    branches: [main]     # 向 main 提 PR 时触发（只跑 CI，不推送镜像）
+  workflow_dispatch:     # 允许在 GitHub 网页手动点按钮触发，方便调试
+
+# 权限：contents 读代码；packages 写镜像到 GHCR
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # -------------------- Job 1：CI 测试 --------------------
+  test:
+    runs-on: ubuntu-latest       # GitHub 提供的免费 Linux 虚拟机器
+
+    steps:
+      #  checkout：把仓库代码下载到工作目录，几乎所有工作流第一步都要它
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      # 安装指定版本 Python，并缓存 pip 依赖加速
+      - name: 设置 Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip             # 按 requirements.txt 缓存依赖
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # 关键门禁：测试不通过，后续所有 job 都不会执行
+      - name: 运行单元测试
+        run: python -m unittest discover -s tests -v
+
+  # -------------------- Job 2：构建 + 发布镜像 --------------------
+  build-and-push:
+    needs: test                # 必须等 test job 成功才运行
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      # 校验 compose 配置语法
+      - name: 校验 Docker Compose 配置
+        run: docker compose config --quiet
+
+      # 设置 Buildx（Docker 的现代构建器，支持缓存、多平台）
+      - name: 设置 Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # 登录 GHCR：用户名是触发者，密码用内置的 GITHUB_TOKEN（自动提供，不用手动建）
+      - name: 登录 GitHub Container Registry
+        if: github.event_name == 'push'   # 仅 push 时登录，PR 不推送镜像
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 生成镜像标签：同时打「分支名」和「commit sha」两个标签，便于回溯版本
+      - name: 生成镜像元数据
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+
+      # 构建并（在 push 时）推送镜像；利用 GitHub Actions 缓存加速构建
+      - name: 构建镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+# ============================================================================
+# 如何真正「自动部署」到自己的服务器？（CD 的下一步）
+#
+# 上面的工作流已经自动产出镜像并推送到 GHCR，但还没自动「跑」到服务器上。
+# 要完成全自动部署，可再加一个 deploy job：
+#
+#   deploy:
+#     needs: build-and-push
+#     if: github.ref == 'refs/heads/main'
+#     runs-on: ubuntu-latest
+#     steps:
+#       - name: 通过 SSH 登录服务器并拉取新镜像重启
+#         uses: appleboy/ssh-action@v1
+#         with:
+#           host: ${{ secrets.SERVER_HOST }}
+#           username: ${{ secrets.SERVER_USER }}
+#           key: ${{ secrets.SERVER_SSH_KEY }}
+#           script: |
+#             cd /opt/py-stu
+#             echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+#             docker compose pull
+#             docker compose up -d
+#
+# 敏感信息（服务器 IP、用户名、SSH 私钥）不要写死在文件里，
+# 要到 GitHub 仓库 Settings → Secrets and variables → Actions 里配置，
+# 工作流通过 ${{ secrets.XXX }} 引用。
+# ============================================================================
