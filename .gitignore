@@ -34,6 +34,19 @@ nginx-logs/
 .env.*
 !.env.example
 
+# GitHub Actions 自托管 runner 目录（重要！）
+# 内含 .runner / .credentials / .credentials_rsaparams 等认证凭据，
+# 以及数百 MB 的 runner 程序，绝不能提交到仓库。
+actions-runner/
+.credentials
+.credentials_rsaparams
+.runner
+
+# 系统产生的杂项文件
+.DS_Store
+Thumbs.db
+*.zip
+
 # 日志与临时文件
 *.log
 pip_install.log
