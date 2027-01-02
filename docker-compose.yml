@@ -41,12 +41,16 @@ services:
 
     restart: unless-stopped
 
+    # 健康检查：--workers 2 在 WSL2 下 fork 子进程可能耗时 30s+，
+    # 故给足 start_period 宽限期（期间失败不计入重试），避免启动慢被误判 unhealthy，
+    # 进而连累依赖它的 nginx（depends_on: service_healthy）启动失败。
+    # 注意：compose 的 healthcheck 会覆盖镜像里 Dockerfile 定义的版本，立即生效。
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
-      interval: 30s
-      timeout: 3s
-      retries: 3
-      start_period: 10s
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
 
   nginx:
     # 用官方轻量镜像，无需自己写 Dockerfile

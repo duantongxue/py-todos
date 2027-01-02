@@ -66,7 +66,9 @@ EXPOSE 8000
 
 # 健康检查：Docker 定期执行这个命令，判断容器是否健康
 # 比单纯依赖进程存活更可靠（进程在但接口卡死也能检测出来）
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+# --workers 2 在 WSL2 下启动可能耗时 30s+，start-period 给足 60s 宽限，
+# 避免启动慢被误判 unhealthy（compose 里也同步放宽了健康检查参数）。
+HEALTHCHECK --interval=15s --timeout=10s --start-period=60s --retries=5 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)" || exit 1
 
 # 容器启动命令。
