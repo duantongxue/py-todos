@@ -32,6 +32,13 @@ py-stu/
 │   ├── deps.py                 #   依赖注入容器
 │   └── schemas.py              #   Pydantic 请求/响应模型
 │
+├── agent_app/                  # Agent 开发（LangChain + LangGraph，离线可跑）
+│   ├── llm.py                  #   离线规则模型 + 真实 LLM 工厂
+│   ├── tools.py                #   @tool 工具（安全计算器 + 天气查询）
+│   ├── chain.py                #   第1课：LCEL 链（prompt | model | parser）
+│   ├── agent.py                #   第2课：LangGraph ReAct 循环图
+│   └── cli.py                  #   命令行入口
+│
 ├── nginx/default.conf          # Nginx 反向代理配置
 ├── Dockerfile                  # 多阶段构建镜像
 ├── docker-compose.yml          # web + nginx 编排与数据卷
@@ -39,7 +46,7 @@ py-stu/
 ├── .github/workflows/
 │   ├── ci-cd.yml               # CI：测试 + 构建 + 推送 GHCR
 │   └── deploy-local.yml        # CD：自托管 runner 部署到本机
-├── tests/                      # 39 个单元测试（含多进程并发、API、离线测试）
+├── tests/                      # 47 个单元测试（含多进程并发、API、Agent、离线测试）
 └── requirements.txt            # 依赖清单
 ```
 
@@ -56,6 +63,7 @@ py-stu/
 | 容器化 | 多阶段构建、层缓存优化、非 root 用户、HEALTHCHECK |
 | 反向代理 | Nginx `proxy_pass`、请求头转发、gzip、`depends_on` 健康等待 |
 | CI/CD | GitHub Actions 测试门禁、GHCR 镜像发布、self-hosted runner 自动部署 |
+| Agent | LangChain LCEL 链、LangGraph `StateGraph` ReAct 循环、`@tool`、离线假模型 |
 
 ## 环境要求
 
@@ -92,7 +100,14 @@ python -m db.cli
 
 # 启动 Web API
 uvicorn web_api.app:app --reload
+
+# Agent 示例（离线可跑，无需 API Key）
+python -m agent_app.agent
+python -m agent_app.cli "帮我算 (8 + 2) * 3"
+python -m agent_app.cli "你好" --chain
 ```
+
+接真实模型：安装 `langchain-openai`，设置 `OPENAI_API_KEY`（或 `DEEPSEEK_API_KEY`），`get_chat_model()` 会自动切换，上层代码无需改动。
 
 启动后访问 `http://127.0.0.1:8000/docs` 查看自动生成的 Swagger 文档。
 
